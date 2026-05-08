@@ -1,0 +1,9 @@
+# Rust
+/target
+
+# Godot 4 — caches & per-machine editor state
+.godot/
+.import/
+
+# macOS
+.DS_Store

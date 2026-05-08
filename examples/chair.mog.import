@@ -1,0 +1,14 @@
+[remap]
+
+importer="godot_mog.mog"
+type="PackedScene"
+uid="uid://cbjkr67aokypr"
+path="res://.godot/imported/chair.mog-4b9d455915ef3c2169353db52b5d863a.scn"
+
+[deps]
+
+source_file="res://examples/chair.mog"
+dest_files=["res://.godot/imported/chair.mog-4b9d455915ef3c2169353db52b5d863a.scn"]
+
+[params]
+

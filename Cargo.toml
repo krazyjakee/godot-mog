@@ -1,0 +1,22 @@
+[package]
+name = "godot_mog"
+version = "0.1.0"
+edition = "2021"
+description = "Godot 4 GDExtension addon for importing MoGen .mog source files."
+license = "MIT"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+godot = { version = "0.4", features = ["experimental-threads"] }
+
+mogen-core     = { path = "../mogen/crates/mogen-core" }
+mogen-dsl      = { path = "../mogen/crates/mogen-dsl",      default-features = false, features = ["csg"] }
+mogen-validate = { path = "../mogen/crates/mogen-validate", default-features = false, features = ["csg"] }
+mogen-export   = { path = "../mogen/crates/mogen-export",   default-features = false, features = ["textures", "merge"] }
+
+[profile.release]
+lto = "thin"
+codegen-units = 1

@@ -1,0 +1,19 @@
+[configuration]
+
+entry_symbol = "gdext_rust_init"
+compatibility_minimum = "4.3"
+reloadable = true
+
+[libraries]
+
+linux.debug.x86_64   = "res://target/debug/libgodot_mog.so"
+linux.release.x86_64 = "res://target/release/libgodot_mog.so"
+
+linux.debug.arm64    = "res://target/debug/libgodot_mog.so"
+linux.release.arm64  = "res://target/release/libgodot_mog.so"
+
+windows.debug.x86_64   = "res://target/debug/godot_mog.dll"
+windows.release.x86_64 = "res://target/release/godot_mog.dll"
+
+macos.debug   = "res://target/debug/libgodot_mog.dylib"
+macos.release = "res://target/release/libgodot_mog.dylib"
