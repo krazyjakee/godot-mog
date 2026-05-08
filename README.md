@@ -31,21 +31,39 @@ A `target/.gdignore` keeps the editor from scanning the build tree.
 
 ## Build
 
+The crate path-depends on a sibling `mogen` checkout — clone it next to this
+repo before building:
+
+```
+parent/
+├── mogen/         # https://github.com/<…>/mogen
+└── godot-mog/     # this repo
+```
+
+Then build the GDExtension library:
+
 ```sh
 cargo build           # debug build → target/debug/libgodot_mog.{dylib,so,dll}
 cargo build --release # release build → target/release/...
 ```
 
-Then open this folder in Godot 4.3+. The first import of any `.mog` file
-will run the Rust pipeline; output goes to Godot's `.godot/imported/` cache
-as a `PackedScene`.
+`godot_mog.gdextension` points at `res://target/{debug,release}/...`, so the
+Rust crate **must be built before opening the project in Godot** — otherwise
+the editor will fail to load the addon.
+
+After a successful build, open this folder in Godot 4.3+. The first import of
+any `.mog` file will run the Rust pipeline; output goes to Godot's
+`.godot/imported/` cache as a `PackedScene`.
 
 ## Dependencies
 
-The crate path-depends on the sibling `../mogen` checkout. The `mogen-geom`
-CSG feature pulls in [`manifold-csg`](https://crates.io/crates/manifold-csg),
-which builds Google's Manifold C++ library via cmake — so a working C++
-toolchain plus `cmake` is required for the first build.
+- A sibling `../mogen` checkout (see above).
+- A working C++ toolchain plus `cmake`: the `mogen-geom` CSG feature pulls in
+  [`manifold-csg`](https://crates.io/crates/manifold-csg), which builds
+  Google's Manifold C++ library on the first build.
+- The `godot` crate is pinned to `=0.4.5` in `Cargo.toml` — the gdext ABI
+  moves between point releases, so bump that pin deliberately rather than
+  letting `cargo update` walk it forward.
 
 ## Trying the demo
 

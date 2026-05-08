@@ -1,0 +1,61 @@
+name: ci
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch: {}
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    name: build (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+
+    steps:
+      - name: Checkout godot-mog
+        uses: actions/checkout@v4
+        with:
+          path: godot-mog
+
+      # The crate has `path = "../mogen/crates/..."` deps. Check out the
+      # sibling repo at the matching relative path so cargo can resolve it.
+      - name: Checkout mogen (sibling)
+        uses: actions/checkout@v4
+        with:
+          repository: krazyjakee/mogen
+          path: mogen
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: godot-mog
+
+      # manifold-csg-sys (pulled in by mogen-geom's csg feature) builds the
+      # Manifold C++ library via cmake.
+      - name: Install cmake (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y cmake build-essential
+
+      - name: Install cmake (macOS)
+        if: runner.os == 'macOS'
+        run: brew install cmake
+
+      - name: Install cmake (Windows)
+        if: runner.os == 'Windows'
+        run: choco install cmake --installargs 'ADD_CMAKE_TO_PATH=System' -y
+
+      - name: cargo build
+        working-directory: godot-mog
+        run: cargo build --release --locked
+
+      - name: cargo test
+        working-directory: godot-mog
+        run: cargo test --release --locked

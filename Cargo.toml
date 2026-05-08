@@ -10,7 +10,7 @@ publish = false
 crate-type = ["cdylib"]
 
 [dependencies]
-godot = { version = "0.4", features = ["experimental-threads"] }
+godot = { version = "=0.4.5", features = ["experimental-threads"] }
 
 mogen-core     = { path = "../mogen/crates/mogen-core" }
 mogen-dsl      = { path = "../mogen/crates/mogen-dsl",      default-features = false, features = ["csg"] }

@@ -73,7 +73,9 @@ impl IEditorImportPlugin for MogImportPlugin {
         _option_name: StringName,
         _options: VarDictionary,
     ) -> bool {
-        true
+        // No options are exposed via get_import_options, so this is unreachable
+        // in practice. Keep it `false` to match that reality.
+        false
     }
 
     fn import(
@@ -94,10 +96,16 @@ fn do_import(source_file: GString, save_path: GString) -> GError {
     // Read the .mog source via Godot's FileAccess so res:// and user:// paths
     // both work (the engine maps them to the right place on disk).
     let Some(file) = FileAccess::open(&source_file, ModeFlags::READ) else {
-        godot_error!("godot_mog: failed to open {}", source_str);
-        return GError::ERR_CANT_OPEN;
+        let open_err = FileAccess::get_open_error();
+        godot_error!("godot_mog: failed to open {}: {:?}", source_str, open_err);
+        return if open_err == GError::OK { GError::ERR_CANT_OPEN } else { open_err };
     };
     let src = file.get_as_text().to_string();
+    let read_err = file.get_error();
+    if read_err != GError::OK {
+        godot_error!("godot_mog: failed to read {}: {:?}", source_str, read_err);
+        return GError::ERR_FILE_CANT_READ;
+    }
 
     // The DSL resolves `use "…"` and `texture = "…"` relative to the source
     // file's directory. Godot gives us a `res://` path; convert to an

@@ -1,9 +1,35 @@
-# Rust
+# Rust build output
 /target
+**/target
 
 # Godot 4 — caches & per-machine editor state
 .godot/
 .import/
+*.translation
+
+# Editor / IDE
+.vscode/
+.idea/
+.zed/
+*.iml
+*.swp
+*.swo
+*~
 
 # macOS
 .DS_Store
+.AppleDouble
+.LSOverride
+
+# Windows
+Thumbs.db
+Desktop.ini
+
+# Logs
+*.log
+
+# Local Claude/agent state
+.claude/
+
+# Built addon binaries are produced by CI; keep them out of git
+addons/godot_mog/bin/
