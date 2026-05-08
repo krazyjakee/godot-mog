@@ -80,8 +80,14 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          cargo build --release --locked --target x86_64-apple-darwin
-          cargo build --release --locked --target aarch64-apple-darwin
+          # macos-latest is arm64. When cross-compiling manifold-csg-sys
+          # (built via cmake), cmake otherwise picks the host arch and
+          # the linker rejects mismatched object files. Pin the cmake
+          # arch to the rust target for each build.
+          CMAKE_OSX_ARCHITECTURES=x86_64 \
+            cargo build --release --locked --target x86_64-apple-darwin
+          CMAKE_OSX_ARCHITECTURES=arm64 \
+            cargo build --release --locked --target aarch64-apple-darwin
           mkdir -p target/universal-apple-darwin/release
           lipo -create \
             target/x86_64-apple-darwin/release/libgodot_mog.dylib \
