@@ -10,6 +10,12 @@ use mogen_export::{build_glb_with_options, ExportOptions};
 pub struct CompileOk {
     pub glb: Vec<u8>,
     pub warnings: Vec<Diagnostic>,
+    /// Materials with `transmission > 0`. The GLB carries this as
+    /// `KHR_materials_transmission`, but Godot's core glTF importer doesn't
+    /// recognise that extension and produces a fully opaque StandardMaterial3D.
+    /// We carry the (name, factor) pairs here so the import plugin can patch
+    /// transparency back on after Godot's import runs.
+    pub transmissive_materials: Vec<(String, f32)>,
 }
 
 pub struct CompileErr {
@@ -67,7 +73,14 @@ pub fn compile_mog(source: &str, source_dir: Option<&Path>) -> Result<CompileOk,
             message: format!("{e}"),
         })?;
 
+    let transmissive_materials: Vec<(String, f32)> = scene
+        .materials
+        .iter()
+        .filter(|m| m.transmission > 0.0)
+        .map(|m| (m.name.clone(), m.transmission))
+        .collect();
+
     let mut warnings = ast_diags;
     warnings.extend(graph_diags);
-    Ok(CompileOk { glb, warnings })
+    Ok(CompileOk { glb, warnings, transmissive_materials })
 }

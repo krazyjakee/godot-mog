@@ -4,13 +4,16 @@
 //! `res://`. We compile it to GLB in memory, hand the bytes to `GltfDocument`,
 //! and pack the resulting node tree into a `PackedScene` saved at `save_path`.
 
+use std::collections::HashMap;
 use std::path::PathBuf;
 
+use godot::classes::base_material_3d::Transparency;
 use godot::classes::file_access::ModeFlags;
 use godot::classes::gltf_document::RootNodeMode;
 use godot::classes::{
     EditorImportPlugin, FileAccess, GltfDocument, GltfState, IEditorImportPlugin,
     ImporterMeshInstance3D, MeshInstance3D, Node3D, PackedScene, ResourceSaver,
+    StandardMaterial3D,
 };
 use godot::global::Error as GError;
 use godot::prelude::*;
@@ -172,6 +175,24 @@ fn do_import(source_file: GString, save_path: GString) -> GError {
         source_str
     );
 
+    // Godot's core glTF importer ignores KHR_materials_transmission, so any
+    // material the .mog declared with `transmission > 0` lands as a fully
+    // opaque StandardMaterial3D. Patch translucency on by name — albedo alpha
+    // = 1 - transmission, blended via depth pre-pass so depth still writes.
+    if !compiled.transmissive_materials.is_empty() {
+        let by_name: HashMap<String, f32> = compiled
+            .transmissive_materials
+            .iter()
+            .cloned()
+            .collect();
+        let patched = apply_transmission_fallback(&root, &by_name);
+        godot_print!(
+            "godot_mog: applied transmission alpha fallback to {} surface(s) for {}",
+            patched,
+            source_str
+        );
+    }
+
     // PackedScene::pack only serializes descendants whose `owner` is the
     // root being packed. GltfDocument leaves owners unset, so without this
     // walk every mesh would be stripped and the imported scene would open
@@ -201,6 +222,54 @@ fn do_import(source_file: GString, save_path: GString) -> GError {
     }
 
     GError::OK
+}
+
+fn apply_transmission_fallback(
+    root: &Gd<godot::classes::Node>,
+    by_name: &HashMap<String, f32>,
+) -> u32 {
+    let mut patched = 0u32;
+    walk_mesh_instances(root, &mut |mi| {
+        let Some(mut mesh) = mi.get_mesh() else { return };
+        for i in 0..mesh.get_surface_count() {
+            let Some(material) = mesh.surface_get_material(i) else { continue };
+            let Ok(sm) = material.try_cast::<StandardMaterial3D>() else { continue };
+            let name = sm.get_name().to_string();
+            let Some(&transmission) = by_name.get(&name) else { continue };
+            // Godot may share a single StandardMaterial3D across multiple
+            // surfaces/instances — duplicating before mutating keeps us from
+            // re-stamping the same resource on every visit. Subsequent visits
+            // see the already-patched alpha and skip via the early-exit below.
+            if (sm.get_albedo().a - 1.0).abs() > f32::EPSILON
+                && sm.get_transparency() != Transparency::DISABLED
+            {
+                continue;
+            }
+            let Some(dup) = sm.duplicate() else { continue };
+            let Ok(mut dup) = dup.try_cast::<StandardMaterial3D>() else { continue };
+            let mut col = dup.get_albedo();
+            col.a = (1.0 - transmission).clamp(0.05, 1.0);
+            dup.set_albedo(col);
+            dup.set_transparency(Transparency::ALPHA_DEPTH_PRE_PASS);
+            mesh.surface_set_material(i, &dup);
+            patched += 1;
+        }
+    });
+    patched
+}
+
+fn walk_mesh_instances<F>(parent: &Gd<godot::classes::Node>, visit: &mut F)
+where
+    F: FnMut(Gd<MeshInstance3D>),
+{
+    let count = parent.get_child_count();
+    for i in 0..count {
+        let Some(child) = parent.get_child(i) else { continue };
+        walk_mesh_instances(&child, visit);
+        if let Ok(mi) = child.try_cast::<MeshInstance3D>() {
+            visit(mi);
+        }
+    }
 }
 
 fn set_owner_recursive(parent: &Gd<godot::classes::Node>, owner: &Gd<godot::classes::Node>) {

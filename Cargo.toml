@@ -1,6 +1,6 @@
 [package]
 name = "godot_mog"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 description = "Godot 4 GDExtension addon for importing MoGen .mog source files."
 license = "MIT"

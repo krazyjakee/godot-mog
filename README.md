@@ -1,6 +1,6 @@
 # godot_mog
 
-A Godot 4 GDExtension addon that imports [MoGen](../mogen) `.mog` source files
+A Godot 4 GDExtension addon that imports [MoGen](https://moghub.org/download) `.mog` source files
 as Godot scenes.
 
 When Godot's editor sees a `.mog` file under `res://`, the addon parses it,
