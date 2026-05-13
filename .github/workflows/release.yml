@@ -22,15 +22,21 @@ jobs:
         include:
           - name: linux-x86_64
             os: ubuntu-latest
-            targets: x86_64-unknown-linux-gnu
+            target: x86_64-unknown-linux-gnu
             artifact: libgodot_mog.so
-          - name: macos-universal
+          - name: macos-x86_64
             os: macos-latest
-            targets: x86_64-apple-darwin,aarch64-apple-darwin
+            target: x86_64-apple-darwin
             artifact: libgodot_mog.dylib
+            cmake_arch: x86_64
+          - name: macos-arm64
+            os: macos-latest
+            target: aarch64-apple-darwin
+            artifact: libgodot_mog.dylib
+            cmake_arch: arm64
           - name: windows-x86_64
             os: windows-latest
-            targets: x86_64-pc-windows-msvc
+            target: x86_64-pc-windows-msvc
             artifact: godot_mog.dll
 
     steps:
@@ -47,7 +53,7 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: ${{ matrix.targets }}
+          targets: ${{ matrix.target }}
 
       - uses: Swatinem/rust-cache@v2
         with:
@@ -56,64 +62,31 @@ jobs:
           # runner's rustup proxies and leave `cargo` invoking
           # rustup-init's CLI (Swatinem/rust-cache#16).
           cache-bin: false
+          # Disambiguate the two macOS matrix entries so they don't
+          # share a key (same OS + workspace would otherwise collide).
+          key: ${{ matrix.name }}
 
-      - name: Install cmake (Linux)
-        if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y cmake build-essential
+      # cmake is preinstalled on every GitHub-hosted runner, so the
+      # apt/brew/choco install steps are skipped.
 
-      - name: Install cmake (macOS)
-        if: runner.os == 'macOS'
-        run: brew install cmake
-
-      - name: Install cmake (Windows)
-        if: runner.os == 'Windows'
-        run: choco install cmake --installargs 'ADD_CMAKE_TO_PATH=System' -y
-
-      - name: Build (Linux/Windows)
-        if: runner.os != 'macOS'
+      - name: Build
         working-directory: godot-mog
         shell: bash
+        env:
+          # When cross-compiling manifold-csg-sys for macOS, pin the cmake
+          # arch to the rust target so the linker doesn't reject mismatched
+          # object files. Unset for non-macOS matrix entries.
+          CMAKE_OSX_ARCHITECTURES: ${{ matrix.cmake_arch }}
         run: |
           set -euo pipefail
-          target="${{ matrix.targets }}"
-          cargo build --release --locked --target "${target}"
+          cargo build --release --locked --target "${{ matrix.target }}"
 
-      - name: Build + lipo (macOS universal)
-        if: runner.os == 'macOS'
-        working-directory: godot-mog
-        shell: bash
-        run: |
-          set -euo pipefail
-          # macos-latest is arm64. When cross-compiling manifold-csg-sys
-          # (built via cmake), cmake otherwise picks the host arch and
-          # the linker rejects mismatched object files. Pin the cmake
-          # arch to the rust target for each build.
-          CMAKE_OSX_ARCHITECTURES=x86_64 \
-            cargo build --release --locked --target x86_64-apple-darwin
-          CMAKE_OSX_ARCHITECTURES=arm64 \
-            cargo build --release --locked --target aarch64-apple-darwin
-          mkdir -p target/universal-apple-darwin/release
-          lipo -create \
-            target/x86_64-apple-darwin/release/libgodot_mog.dylib \
-            target/aarch64-apple-darwin/release/libgodot_mog.dylib \
-            -output target/universal-apple-darwin/release/libgodot_mog.dylib
-
-      - name: Stage artifact (Linux/Windows)
-        if: runner.os != 'macOS'
-        shell: bash
-        run: |
-          set -euo pipefail
-          target="${{ matrix.targets }}"
-          mkdir -p out
-          cp "godot-mog/target/${target}/release/${{ matrix.artifact }}" "out/${{ matrix.artifact }}"
-
-      - name: Stage artifact (macOS)
-        if: runner.os == 'macOS'
+      - name: Stage artifact
         shell: bash
         run: |
           set -euo pipefail
           mkdir -p out
-          cp godot-mog/target/universal-apple-darwin/release/libgodot_mog.dylib out/libgodot_mog.dylib
+          cp "godot-mog/target/${{ matrix.target }}/release/${{ matrix.artifact }}" "out/${{ matrix.artifact }}"
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
@@ -122,10 +95,41 @@ jobs:
           path: out/${{ matrix.artifact }}
           if-no-files-found: error
 
+  macos-universal:
+    name: lipo macOS universal
+    runs-on: macos-latest
+    needs: [build]
+    steps:
+      - name: Download macOS x86_64
+        uses: actions/download-artifact@v4
+        with:
+          name: bin-macos-x86_64
+          path: x86_64
+      - name: Download macOS arm64
+        uses: actions/download-artifact@v4
+        with:
+          name: bin-macos-arm64
+          path: arm64
+      - name: lipo
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          lipo -create \
+            x86_64/libgodot_mog.dylib \
+            arm64/libgodot_mog.dylib \
+            -output out/libgodot_mog.dylib
+      - name: Upload universal artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: bin-macos-universal
+          path: out/libgodot_mog.dylib
+          if-no-files-found: error
+
   package:
     name: package addon zip
     runs-on: ubuntu-latest
-    needs: [build]
+    needs: [build, macos-universal]
     steps:
       - name: Checkout godot-mog
         uses: actions/checkout@v4
