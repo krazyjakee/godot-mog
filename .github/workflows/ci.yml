@@ -37,6 +37,10 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: godot-mog
+          # Don't cache ~/.cargo/bin — restoring it can clobber the
+          # runner's rustup proxies and leave `cargo` invoking
+          # rustup-init's CLI (Swatinem/rust-cache#16).
+          cache-bin: false
 
       # manifold-csg-sys (pulled in by mogen-geom's csg feature) builds the
       # Manifold C++ library via cmake.
