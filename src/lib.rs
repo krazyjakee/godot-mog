@@ -2,11 +2,18 @@
 //!
 //! The pipeline mirrors the `mogen build` CLI: parse → validate AST → lower to
 //! `SceneGraph` → validate graph → build a GLB into a `Vec<u8>`. The resulting
-//! bytes are handed to Godot's own `GltfDocument`, which produces a
-//! `PackedScene` saved next to the source file.
+//! bytes are handed to Godot's own `GltfDocument`, which produces a node tree.
+//!
+//! Two entry points are registered:
+//! - `MogImportPlugin` ([`import_plugin`]) — `EditorImportPlugin` subclass.
+//!   Runs at editor import time and saves a `PackedScene` next to the source.
+//! - `MogLoader` ([`runtime_loader`]) — `RefCounted` class callable from
+//!   GDScript at runtime, returns a live `Node` without packing to disk.
 
 mod compile;
 mod import_plugin;
+mod runtime_loader;
+mod scene_build;
 
 use godot::prelude::*;
 
