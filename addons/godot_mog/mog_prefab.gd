@@ -69,33 +69,22 @@ signal baked
 ## the user edit `source` and have the next consumer call self-heal.
 @export var source_hash: String = ""
 
-@export_group("Impostor")
-## Atlas of N silhouette renders around the Y axis (laid out 1×N as a wide
-## strip). Sampled by mog_impostor.gdshader on the billboard quad: the
-## fragment shader picks the tile whose angle is closest to the camera-to-
-## instance direction in world space. Populated by `MogImpostorBaker` (which
-## needs a rendering context — runs from a scene-based tool, not headless
-## --script). Null means impostors are disabled for this prefab.
-@export var impostor_atlas: Texture2D
-## Number of Y-axis angles captured into the atlas (atlas width = this ×
-## impostor_resolution). 8 is enough for trees; below 6 visible angle pops
-## become obvious as the camera orbits.
-@export_range(4, 16) var impostor_angles: int = 8
-## Per-tile resolution. 256² × 8 angles = 2048×256 atlas (~2 MB at RGBA8).
-@export_range(64, 1024) var impostor_resolution: int = 256
-## World-space (width, height) of the billboard quad that consumers should
-## draw with this impostor. Computed at bake time from the mesh AABB so the
-## quad matches the captured silhouette extent.
-@export var impostor_size: Vector2 = Vector2(2.0, 3.0)
-## Y offset (world units) applied to the billboard pivot relative to the
-## instance origin. Trees pivot at the trunk base, so impostor_y_offset =
-## mesh_height * 0.5 keeps the silhouette centered when the quad is placed
-## at the same transform as the LOD mesh. Captured by the baker.
-@export var impostor_y_offset: float = 0.0
-## SHA256 marker for the (mesh + angles + resolution) combo at bake time.
-## Lets a consumer detect "atlas exists but is stale relative to the mesh"
-## without re-baking the impostor on every load.
-@export var impostor_hash: String = ""
+@export_group("Imposter")
+## When true, `bake()` asks MogLoader for the imposter chain
+## (`bundle_imposter=true`) and captures the resulting billboard quad +
+## yaw-grid material into `imposter_mesh` below. mogen-export bakes the
+## atlas as part of the GLB; the addon's import-side patch rebinds it to
+## the yaw-grid shader before we see it, so the captured mesh is
+## ready-to-render for a MeshInstance3D / MultiMeshInstance3D placed at
+## the same world position as the main mesh.
+@export var bundle_imposter: bool = true
+## The "imposter" quad extracted from the compiled scene, with the
+## yaw-grid `ShaderMaterial` already bound to surface 0. Null when
+## `bundle_imposter` is off or mogen-export didn't emit one. Consumers
+## render this past a distance threshold (Godot's `visibility_range_*` on
+## a paired MeshInstance3D / MultiMeshInstance3D) to swap from the full
+## mesh to the cheap billboard at far range.
+@export var imposter_mesh: ArrayMesh
 
 
 # Lazy accessor. Returns the cached mesh when it matches the current source/
@@ -113,6 +102,7 @@ func get_mesh() -> ArrayMesh:
 # Updates `mesh` + `source_hash`, emits `baked` + `changed`. Idempotent.
 func bake() -> ArrayMesh:
 	mesh = null
+	imposter_mesh = null
 
 	var src := source.strip_edges()
 	if src.is_empty():
@@ -141,6 +131,11 @@ func bake() -> ArrayMesh:
 	# baked into nothing here anyway since we only walk visual surfaces.
 	if "colliders_enabled" in loader:
 		loader.set("colliders_enabled", false)
+	# Ask mogen-export to bundle the imposter quad — peeled out below and
+	# persisted alongside the main mesh so consumers can render it past a
+	# distance threshold without a second MogLoader call.
+	if "bundle_imposter" in loader:
+		loader.set("bundle_imposter", bundle_imposter)
 
 	var generated_v: Variant = loader.call("load_source", src, "")
 	var generated: Node = generated_v as Node
@@ -148,6 +143,11 @@ func bake() -> ArrayMesh:
 		push_warning("MogPrefab: MogLoader failed to compile source "
 			+ "(see godot_mog diagnostics in Output).")
 		return null
+
+	# Peel out the "imposter" node before the surface-merge so it doesn't
+	# get folded into the main mesh. Returns null if mogen-export didn't
+	# emit one (or `bundle_imposter` was off) — main bake still proceeds.
+	imposter_mesh = _extract_imposter(generated)
 
 	var arr_mesh: ArrayMesh = MogMeshBaker.bake_node_to_mesh(generated)
 	generated.free()
@@ -166,16 +166,79 @@ func bake() -> ArrayMesh:
 	return mesh
 
 
+# Walks `root` looking for the mogen-export imposter node (MeshInstance3D
+# named "imposter" at scene root). When found, copies its mesh out, normalises
+# the atlas texture into a serializable form, and frees the node so the
+# subsequent material-merge walk doesn't pull the imposter quad into the
+# main mesh.
+#
+# Mogen places the imposter at the scene root (alongside the wrapper that
+# holds the real geometry), and the godot-mog post-import rebinds its
+# material to the yaw-grid ShaderMaterial — so by the time we see it the
+# mesh is consumer-ready apart from the texture-serialization fix below.
+static func _extract_imposter(root: Node) -> ArrayMesh:
+	for child in root.get_children():
+		if child is MeshInstance3D and child.name == &"imposter":
+			var mi := child as MeshInstance3D
+			var out_mesh: Mesh = mi.mesh
+			# Detach without freeing so the ArrayMesh ref stays alive past
+			# the parent's free below. queue_free defers the destruction
+			# until after we've stored the mesh on `self`.
+			root.remove_child(child)
+			child.queue_free()
+			if out_mesh is ArrayMesh:
+				_normalize_imposter_atlas(out_mesh as ArrayMesh)
+				return out_mesh as ArrayMesh
+			return null
+	return null
+
+
+# The atlas texture handed to us by the GLTF importer is a runtime-only
+# Texture2D backed by the in-memory PNG bytes pulled out of the GLB's BIN
+# chunk. ResourceSaver doesn't embed that as a sub-resource — the saved
+# .tres ends up with a ShaderMaterial that has the shader bound but NO
+# `shader_parameter/atlas` line, and the prefab renders white at runtime.
+#
+# Round-trip the atlas through `ImageTexture.create_from_image(tex.get_image())`
+# so it becomes a fresh ImageTexture with no resource_path, which the
+# saver does happily embed as a sub-resource. Cheap (no GPU copy — we just
+# re-wrap the same Image) and idempotent.
+static func _normalize_imposter_atlas(mesh: ArrayMesh) -> void:
+	if mesh.get_surface_count() == 0:
+		return
+	var mat: Material = mesh.surface_get_material(0)
+	if not (mat is ShaderMaterial):
+		return
+	var sm := mat as ShaderMaterial
+	var atlas_v: Variant = sm.get_shader_parameter("atlas")
+	if not (atlas_v is Texture2D):
+		return
+	var atlas := atlas_v as Texture2D
+	var img: Image = atlas.get_image()
+	if img == null:
+		return
+	# Decompress so the embedded sub-resource is uncompressed RGBA8 (the
+	# bake target). PortableCompressedTexture2D would be smaller but
+	# can't be created from GDScript without an explicit compress call.
+	if img.is_compressed():
+		var dec := img.decompress()
+		if dec == OK:
+			pass  # img mutated in place.
+	var fresh := ImageTexture.create_from_image(img)
+	sm.set_shader_parameter("atlas", fresh)
+
+
 # Hash inputs: source string plus every bake-affecting param. Anything not in
 # this list cannot trigger a self-heal rebake — make sure new params land
 # here as they're added.
 func _compute_hash() -> String:
-	var key := "%s|%.4f|%s|%.3f|%.3f" % [
+	var key := "%s|%.4f|%s|%.3f|%.3f|%s" % [
 		source,
 		mogen_lod_scale,
 		"1" if generate_lods else "0",
 		normal_split_angle,
 		normal_merge_angle,
+		"1" if bundle_imposter else "0",
 	]
 	return key.sha256_text()
 

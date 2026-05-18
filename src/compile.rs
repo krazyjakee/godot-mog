@@ -32,12 +32,30 @@ pub struct CompileErr {
     pub message: String,
 }
 
+/// Optional export-side knobs forwarded into `mogen-export::ExportOptions`.
+/// Default is "plain GLB, no LOD chain, no imposter" — matches the CLI's
+/// behaviour and keeps callers that don't care about LOD/imposter machinery
+/// unchanged.
+#[derive(Default, Clone, Copy)]
+pub struct CompileOptions {
+    /// When `true`, mogen-export bundles a 4-stage MSFT_lod chain on every
+    /// mesh plus a single billboard-quad imposter at scene root tagged
+    /// `"imposter"`. The godot-mog post-import in `scene_build` rebinds the
+    /// imposter to the addon's yaw-grid shader; consumers find it via
+    /// `MogImposter.find_in(...)`.
+    pub bundle_imposter: bool,
+}
+
 /// Compile a `.mog` source string to GLB bytes.
 ///
 /// `source_dir` is the directory the file was read from — used to resolve
 /// `use "module"` imports and `texture = "…"` paths exactly the way the CLI
 /// does.
-pub fn compile_mog(source: &str, source_dir: Option<&Path>) -> Result<CompileOk, CompileErr> {
+pub fn compile_mog(
+    source: &str,
+    source_dir: Option<&Path>,
+    options: CompileOptions,
+) -> Result<CompileOk, CompileErr> {
     let ast = mogen_dsl::parse(source).map_err(|e| CompileErr {
         stage: "parse",
         diagnostics: Vec::new(),
@@ -74,7 +92,11 @@ pub fn compile_mog(source: &str, source_dir: Option<&Path>) -> Result<CompileOk,
         scene.resolve_texture_paths(base);
     }
 
-    let glb = build_glb_with_options(&scene, &ExportOptions::default(), |_| {})
+    let export_options = ExportOptions {
+        bundle_lods_and_imposter: options.bundle_imposter,
+        ..ExportOptions::default()
+    };
+    let glb = build_glb_with_options(&scene, &export_options, |_| {})
         .map_err(|e| CompileErr {
             stage: "export",
             diagnostics: Vec::new(),

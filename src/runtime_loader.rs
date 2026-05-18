@@ -24,7 +24,7 @@ use godot::global::Error as GError;
 use godot::prelude::*;
 
 use crate::colliders::ColliderSpec;
-use crate::compile::{compile_mog, CompileErr};
+use crate::compile::{compile_mog, CompileErr, CompileOptions};
 use crate::godot_paths::globalize_godot_uris;
 use crate::scene_build::{build_scene_from_glb, BuiltScene, SceneBuildOptions};
 
@@ -42,6 +42,15 @@ pub struct MogLoader {
     #[var]
     #[init(val = true)]
     colliders_enabled: bool,
+    /// When `true`, the compiled GLB carries an MSFT_lod chain plus a
+    /// billboard-quad imposter (tagged `"imposter"` at scene root). The
+    /// post-import in `scene_build` rebinds the imposter to the addon's
+    /// yaw-grid shader; consumers find it via `MogImposter.find_in(...)`.
+    /// Off by default — imposter generation is a measurable cost and only
+    /// pays off for distant / scattered content.
+    #[var]
+    #[init(val = false)]
+    bundle_imposter: bool,
     base: Base<RefCounted>,
 }
 
@@ -52,7 +61,7 @@ impl MogLoader {
     /// are printed to the Output panel.
     #[func]
     fn load_path(&self, path: GString) -> Option<Gd<Node>> {
-        load_from_path(path, self.colliders_enabled)
+        load_from_path(path, self.colliders_enabled, self.bundle_imposter)
     }
 
     /// Compile `.mog` source text directly. `base_path` is the absolute
@@ -65,11 +74,16 @@ impl MogLoader {
             &source.to_string(),
             &base_path.to_string(),
             self.colliders_enabled,
+            self.bundle_imposter,
         )
     }
 }
 
-fn load_from_path(source_file: GString, colliders_enabled: bool) -> Option<Gd<Node>> {
+fn load_from_path(
+    source_file: GString,
+    colliders_enabled: bool,
+    bundle_imposter: bool,
+) -> Option<Gd<Node>> {
     let source_str = source_file.to_string();
 
     let Some(file) = FileAccess::open(&source_file, ModeFlags::READ) else {
@@ -95,13 +109,14 @@ fn load_from_path(source_file: GString, colliders_enabled: bool) -> Option<Gd<No
         .map(|p| p.to_string_lossy().into_owned())
         .unwrap_or_default();
 
-    load_from_source(&src, &base_path_str, colliders_enabled)
+    load_from_source(&src, &base_path_str, colliders_enabled, bundle_imposter)
 }
 
 fn load_from_source(
     source: &str,
     base_path: &str,
     colliders_enabled: bool,
+    bundle_imposter: bool,
 ) -> Option<Gd<Node>> {
     let base_path_buf = if base_path.is_empty() {
         None
@@ -111,7 +126,8 @@ fn load_from_source(
 
     let source = globalize_godot_uris(source);
 
-    let compiled = match compile_mog(&source, base_path_buf.as_deref()) {
+    let compile_options = CompileOptions { bundle_imposter };
+    let compiled = match compile_mog(&source, base_path_buf.as_deref(), compile_options) {
         Ok(ok) => {
             for w in &ok.warnings {
                 godot_warn!("godot_mog [{}]: {}", w.code, w.message);

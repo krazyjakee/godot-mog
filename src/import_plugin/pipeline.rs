@@ -11,7 +11,7 @@ use godot::classes::{FileAccess, Node, PackedScene, ResourceSaver};
 use godot::global::Error as GError;
 use godot::prelude::*;
 
-use crate::compile::{compile_mog, CompileErr};
+use crate::compile::{compile_mog, CompileErr, CompileOptions};
 use crate::godot_paths::globalize_godot_uris;
 use crate::scene_build::{build_scene_from_glb, BuiltScene, SceneBuildOptions};
 
@@ -42,7 +42,14 @@ pub(super) fn do_import(source_file: GString, save_path: GString) -> GError {
 
     let src = globalize_godot_uris(&src);
 
-    let compiled = match compile_mog(&src, source_dir.as_deref()) {
+    // Editor import always bundles LODs + imposter — the `.mog` workflow's
+    // selling point is "drop a file in, get a runtime-ready asset", and the
+    // imposter rebind no-ops cleanly when mogen didn't emit one.
+    let compiled = match compile_mog(
+        &src,
+        source_dir.as_deref(),
+        CompileOptions { bundle_imposter: true },
+    ) {
         Ok(ok) => {
             for w in &ok.warnings {
                 godot_warn!("godot_mog [{}] {}: {}", w.code, source_str, w.message);

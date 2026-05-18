@@ -20,7 +20,7 @@ fn chair_mog_compiles_to_glb() {
     let src = std::fs::read_to_string(&mog_path).expect("read chair.mog");
     let dir = mog_path.parent().map(|p| p.to_path_buf());
 
-    let ok = compile::compile_mog(&src, dir.as_deref())
+    let ok = compile::compile_mog(&src, dir.as_deref(), compile::CompileOptions::default())
         .unwrap_or_else(|e| panic!("compile failed in stage {}: {}", e.stage, e.message));
 
     // GLB header: 12-byte preamble of magic 'glTF', u32 version, u32 length.
@@ -59,9 +59,13 @@ fn imposter_shader_resource_is_shipped_with_the_addon() {
 
 #[test]
 fn parse_error_surfaces_as_parse_stage() {
-    let err = compile::compile_mog("this is not a mog file {{{", None)
-        .err()
-        .expect("garbage input should fail");
+    let err = compile::compile_mog(
+        "this is not a mog file {{{",
+        None,
+        compile::CompileOptions::default(),
+    )
+    .err()
+    .expect("garbage input should fail");
     assert_eq!(err.stage, "parse", "expected parse stage, got: {}", err.message);
 }
 
@@ -70,7 +74,7 @@ fn empty_input_compiles_to_valid_glb() {
     // Empty source is a legal (if useless) .mog program. Pin that down so a
     // future grammar tightening that rejects it shows up as a deliberate
     // change here rather than a silent break for users with empty stubs.
-    let ok = compile::compile_mog("", None)
+    let ok = compile::compile_mog("", None, compile::CompileOptions::default())
         .unwrap_or_else(|e| panic!("empty input failed in stage {}: {}", e.stage, e.message));
     assert!(ok.glb.len() > 12);
     assert_eq!(&ok.glb[0..4], b"glTF");
@@ -88,7 +92,7 @@ fn collider_aabb_round_trips_through_glb_extras() {
           slab "floor" (size=[6, 0.1, 4], mat="wood", collider="aabb")
         }
     "#;
-    let ok = compile::compile_mog(src, None)
+    let ok = compile::compile_mog(src, None, compile::CompileOptions::default())
         .unwrap_or_else(|e| panic!("compile failed: {} ({})", e.stage, e.message));
 
     // Colliders are keyed by glTF node index now (names aren't unique under
@@ -128,7 +132,7 @@ fn duplicate_named_collider_nodes_each_get_an_entry() {
           room_type "corridor" (kind=public,     density=1)
         }
     "#;
-    let ok = compile::compile_mog(src, None)
+    let ok = compile::compile_mog(src, None, compile::CompileOptions::default())
         .unwrap_or_else(|e| panic!("compile failed: {} ({})", e.stage, e.message));
 
     // Parse the GLB nodes array ourselves and count how many carry a
@@ -160,7 +164,7 @@ fn missing_module_import_is_diagnosed() {
         scene { }
     "#;
     let tmp = std::env::temp_dir();
-    let err = compile::compile_mog(src, Some(tmp.as_path()))
+    let err = compile::compile_mog(src, Some(tmp.as_path()), compile::CompileOptions::default())
         .err()
         .expect("missing module should fail");
     assert!(

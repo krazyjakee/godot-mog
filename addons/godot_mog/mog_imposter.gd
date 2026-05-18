@@ -60,3 +60,21 @@ static func set_yaw_offset(imposter: MeshInstance3D, radians: float) -> void:
 	var mat := imposter.get_active_material(0)
 	if mat is ShaderMaterial:
 		mat.set_shader_parameter("yaw_offset", radians)
+
+
+## Per-instance distance cull for MultiMesh consumers. Godot's
+## `visibility_range_*` on a MultiMeshInstance3D tests the MMI node's
+## origin, not the per-instance position, so it can't gate individual
+## copies of a scattered MultiMesh (a forest of N trees). The shader
+## reads `MODEL_MATRIX[3]` (which IS per-instance under MultiMesh) and
+## discards the quad to a degenerate point when within `meters` of the
+## camera, so each tree's imposter only shows past the cutover regardless
+## of where the MMI node sits in the world. Pass 0 to disable.
+##
+## For single-Node consumers (a building's own imposter MeshInstance3D),
+## prefer `set_far_distance` — Godot's engine-side visibility-range path
+## is cheaper than touching the shader, and works correctly for
+## non-MultiMesh cases.
+static func set_min_distance_on_material(mat: Material, meters: float) -> void:
+	if mat is ShaderMaterial:
+		mat.set_shader_parameter("min_distance", max(meters, 0.0))

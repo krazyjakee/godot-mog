@@ -16,7 +16,7 @@ serde_json = "1"
 mogen-core     = { path = "../mogen/crates/mogen-core" }
 mogen-dsl      = { path = "../mogen/crates/mogen-dsl",      default-features = false, features = ["csg"] }
 mogen-validate = { path = "../mogen/crates/mogen-validate", default-features = false, features = ["csg"] }
-mogen-export   = { path = "../mogen/crates/mogen-export",   default-features = false, features = ["textures", "merge"] }
+mogen-export   = { path = "../mogen/crates/mogen-export",   default-features = false, features = ["textures", "merge", "lod", "imposter"] }
 
 [profile.release]
 lto = "thin"
