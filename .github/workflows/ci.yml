@@ -6,6 +6,10 @@ on:
   pull_request:
   workflow_dispatch: {}
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.head_ref || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 env:
   CARGO_TERM_COLOR: always
 
@@ -42,24 +46,10 @@ jobs:
           # rustup-init's CLI (Swatinem/rust-cache#16).
           cache-bin: false
 
-      # manifold-csg-sys (pulled in by mogen-geom's csg feature) builds the
-      # Manifold C++ library via cmake.
-      - name: Install cmake (Linux)
-        if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y cmake build-essential
-
-      - name: Install cmake (macOS)
-        if: runner.os == 'macOS'
-        run: brew install cmake
-
-      - name: Install cmake (Windows)
-        if: runner.os == 'Windows'
-        run: choco install cmake --installargs 'ADD_CMAKE_TO_PATH=System' -y
-
-      - name: cargo build
-        working-directory: godot-mog
-        run: cargo build --release --locked
-
+      # cmake (used by manifold-csg-sys via mogen-geom's csg feature) is
+      # preinstalled on every GitHub-hosted runner, so we don't install it
+      # here. Debug build keeps CI fast — release packaging happens in
+      # release.yml.
       - name: cargo test
         working-directory: godot-mog
-        run: cargo test --release --locked
+        run: cargo test --locked
