@@ -14,6 +14,7 @@ mod colliders;
 mod compile;
 mod godot_paths;
 mod import_plugin;
+mod imposter;
 mod runtime_loader;
 mod scene_build;
 
