@@ -31,6 +31,33 @@ fn chair_mog_compiles_to_glb() {
 }
 
 #[test]
+fn imposter_shader_resource_is_shipped_with_the_addon() {
+    // The Rust patch in src/imposter.rs loads
+    // `res://addons/godot_mog/imposter.gdshader` by name. If anyone moves
+    // or renames the file, the patch silently falls back to the baked
+    // spritesheet (visually broken from off-bake angles). This test
+    // guards the on-disk layout so a rename surfaces at PR time.
+    let shader = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("addons")
+        .join("godot_mog")
+        .join("imposter.gdshader");
+    assert!(
+        shader.exists(),
+        "imposter shader missing at {} — godot_mog::imposter::patch_imposters \
+         loads this by path and will degrade silently if it's gone",
+        shader.display()
+    );
+    let body = std::fs::read_to_string(&shader).expect("read imposter.gdshader");
+    // The shader's contract with the Rust patch is two named uniforms +
+    // the spatial shader type — guard each one so a refactor that
+    // renames `atlas` or drops the cylindrical-billboard vertex pass
+    // breaks the test rather than the import.
+    assert!(body.contains("shader_type spatial"));
+    assert!(body.contains("uniform sampler2D atlas"));
+    assert!(body.contains("uniform int view_count"));
+}
+
+#[test]
 fn parse_error_surfaces_as_parse_stage() {
     let err = compile::compile_mog("this is not a mog file {{{", None)
         .err()

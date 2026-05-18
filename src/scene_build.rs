@@ -16,6 +16,7 @@ use godot::global::Error as GError;
 use godot::prelude::*;
 
 use crate::colliders::ColliderSpec;
+use crate::imposter;
 
 pub struct SceneBuildOptions<'a> {
     pub base_path: Option<&'a Path>,
@@ -33,6 +34,11 @@ pub struct BuiltScene {
     pub importer_meshes_converted: u32,
     pub transmission_surfaces_patched: u32,
     pub colliders_attached: u32,
+    /// Number of imposter billboards rebound from the imported
+    /// `StandardMaterial3D` to a `ShaderMaterial` using the addon's
+    /// yaw-grid sampler. 0 when the asset wasn't exported with
+    /// `bundle_lods_and_imposter`.
+    pub imposters_patched: u32,
 }
 
 pub fn build_scene_from_glb(
@@ -114,11 +120,20 @@ pub fn build_scene_from_glb(
         apply_transmission_fallback(&root, &by_name)
     };
 
+    // Imposter billboards baked by mogen-export's `bundle_lods_and_imposter`
+    // come in as a `MeshInstance3D` named "imposter" with a plain
+    // `StandardMaterial3D` carrying the yaw-grid spritesheet as
+    // `albedo_texture`. The static-yaw render is technically correct from
+    // the bake angle, but a runtime cell-picking shader looks right from
+    // every angle — swap the material here so consumers don't have to.
+    let imposters_patched = imposter::patch_imposters(&root);
+
     Ok(BuiltScene {
         root,
         importer_meshes_converted,
         transmission_surfaces_patched,
         colliders_attached,
+        imposters_patched,
     })
 }
 

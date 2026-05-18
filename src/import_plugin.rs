@@ -159,6 +159,7 @@ fn do_import(source_file: GString, save_path: GString) -> GError {
         importer_meshes_converted,
         transmission_surfaces_patched,
         colliders_attached,
+        imposters_patched,
     } = built;
 
     godot_print!(
@@ -177,6 +178,13 @@ fn do_import(source_file: GString, save_path: GString) -> GError {
         godot_print!(
             "godot_mog: attached {} collider(s) for {}",
             colliders_attached,
+            source_str
+        );
+    }
+    if imposters_patched > 0 {
+        godot_print!(
+            "godot_mog: rebound {} imposter billboard(s) to yaw-grid shader for {}",
+            imposters_patched,
             source_str
         );
     }
