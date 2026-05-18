@@ -10,7 +10,9 @@
 //! - `MogLoader` ([`runtime_loader`]) — `RefCounted` class callable from
 //!   GDScript at runtime, returns a live `Node` without packing to disk.
 
+mod colliders;
 mod compile;
+mod godot_paths;
 mod import_plugin;
 mod runtime_loader;
 mod scene_build;

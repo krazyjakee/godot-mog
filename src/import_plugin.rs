@@ -15,6 +15,7 @@ use godot::global::Error as GError;
 use godot::prelude::*;
 
 use crate::compile::{compile_mog, CompileErr};
+use crate::godot_paths::globalize_godot_uris;
 use crate::scene_build::{build_scene_from_glb, BuiltScene, SceneBuildOptions};
 
 #[derive(GodotClass)]
@@ -115,6 +116,8 @@ fn do_import(source_file: GString, save_path: GString) -> GError {
         .to_string();
     let source_dir = PathBuf::from(&abs_source).parent().map(|p| p.to_path_buf());
 
+    let src = globalize_godot_uris(&src);
+
     let compiled = match compile_mog(&src, source_dir.as_deref()) {
         Ok(ok) => {
             for w in &ok.warnings {
@@ -141,6 +144,7 @@ fn do_import(source_file: GString, save_path: GString) -> GError {
         SceneBuildOptions {
             base_path: source_dir.as_deref(),
             transmissive_materials: &compiled.transmissive_materials,
+            colliders: &compiled.colliders,
         },
     ) {
         Ok(b) => b,
@@ -154,6 +158,7 @@ fn do_import(source_file: GString, save_path: GString) -> GError {
         root,
         importer_meshes_converted,
         transmission_surfaces_patched,
+        colliders_attached,
     } = built;
 
     godot_print!(
@@ -165,6 +170,13 @@ fn do_import(source_file: GString, save_path: GString) -> GError {
         godot_print!(
             "godot_mog: applied transmission alpha fallback to {} surface(s) for {}",
             transmission_surfaces_patched,
+            source_str
+        );
+    }
+    if colliders_attached > 0 {
+        godot_print!(
+            "godot_mog: attached {} collider(s) for {}",
+            colliders_attached,
             source_str
         );
     }

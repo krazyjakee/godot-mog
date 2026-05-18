@@ -332,6 +332,7 @@ dependencies = [
  "mogen-dsl",
  "mogen-export",
  "mogen-validate",
+ "serde_json",
 ]
 
 [[package]]

@@ -1,11 +1,14 @@
 //! Pure-Rust .mog → .glb compilation. No Godot types here so this stays
 //! straightforward to unit-test outside the engine.
 
+use std::collections::HashMap;
 use std::path::Path;
 
 use mogen_core::{has_errors, Diagnostic};
 use mogen_dsl::module::FsLoader;
 use mogen_export::{build_glb_with_options, ExportOptions};
+
+use crate::colliders::{extract_colliders, ColliderSpec};
 
 pub struct CompileOk {
     pub glb: Vec<u8>,
@@ -16,6 +19,11 @@ pub struct CompileOk {
     /// We carry the (name, factor) pairs here so the import plugin can patch
     /// transparency back on after Godot's import runs.
     pub transmissive_materials: Vec<(String, f32)>,
+    /// Per-node collider specs decoded from the GLB's `extras.collider`
+    /// sidecar (see [`crate::colliders`]). Keyed by glTF node **index** so the
+    /// import plugin can resolve the (possibly renamed) runtime node via
+    /// `GltfState::get_scene_node` without colliding on shared names.
+    pub colliders: HashMap<i32, ColliderSpec>,
 }
 
 pub struct CompileErr {
@@ -80,7 +88,9 @@ pub fn compile_mog(source: &str, source_dir: Option<&Path>) -> Result<CompileOk,
         .map(|m| (m.name.clone(), m.transmission))
         .collect();
 
+    let colliders = extract_colliders(&glb);
+
     let mut warnings = ast_diags;
     warnings.extend(graph_diags);
-    Ok(CompileOk { glb, warnings, transmissive_materials })
+    Ok(CompileOk { glb, warnings, transmissive_materials, colliders })
 }

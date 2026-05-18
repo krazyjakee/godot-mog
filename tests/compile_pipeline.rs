@@ -4,6 +4,9 @@
 
 use std::path::PathBuf;
 
+#[path = "../src/colliders.rs"]
+mod colliders;
+
 #[path = "../src/compile.rs"]
 mod compile;
 
@@ -44,6 +47,80 @@ fn empty_input_compiles_to_valid_glb() {
         .unwrap_or_else(|e| panic!("empty input failed in stage {}: {}", e.stage, e.message));
     assert!(ok.glb.len() > 12);
     assert_eq!(&ok.glb[0..4], b"glTF");
+}
+
+#[test]
+fn collider_aabb_round_trips_through_glb_extras() {
+    // Compiles a tiny .mog that declares one `collider="aabb"` slab, then
+    // checks that the decoder pulled the right shape + bounds out of the
+    // GLB's JSON chunk. This is the load-bearing channel for the Godot
+    // side, so it deserves a direct test independent of the engine.
+    let src = r#"
+        material "wood" (color=[0.5, 0.3, 0.2])
+        scene {
+          slab "floor" (size=[6, 0.1, 4], mat="wood", collider="aabb")
+        }
+    "#;
+    let ok = compile::compile_mog(src, None)
+        .unwrap_or_else(|e| panic!("compile failed: {} ({})", e.stage, e.message));
+
+    // Colliders are keyed by glTF node index now (names aren't unique under
+    // building expansion). Pull the single entry out — this test only emits
+    // one collider so there's nothing to disambiguate.
+    assert_eq!(ok.colliders.len(), 1, "expected exactly one collider entry");
+    let spec = ok.colliders.values().next().expect("collider missing");
+    match spec {
+        colliders::ColliderSpec::Aabb { min, max } => {
+            // Slabs anchor to their bottom face, so y goes [0, 0.1].
+            assert!((max[0] - min[0] - 6.0).abs() < 1e-3, "x extent: {min:?}..{max:?}");
+            assert!((max[1] - min[1] - 0.1).abs() < 1e-3, "y extent: {min:?}..{max:?}");
+            assert!((max[2] - min[2] - 4.0).abs() < 1e-3, "z extent: {min:?}..{max:?}");
+        }
+        other => panic!("expected aabb collider, got {other:?}"),
+    }
+}
+
+#[test]
+fn duplicate_named_collider_nodes_each_get_an_entry() {
+    // Regression: the building expander emits many nodes that share a name
+    // across storeys (every `slab_floor`, every `step_0..7`, every `wall_N`,
+    // etc.). The old name-keyed map collapsed them into one entry, and Godot
+    // then renamed the duplicates at scene-generation time — net effect was
+    // upper floors and the upper stair flight had no collision. Indexing by
+    // glTF node index preserves every entry.
+    let src = r#"
+        material "concrete" (color=[0.78, 0.78, 0.75])
+        building "office" (
+          seed=2, style="office-core",
+          floor_area=120, floors_above=2, rooms=4,
+          windows=4, entrances=1, ceiling_height=2.8,
+          door_w=0.95, door_h=2.1, staircases=1,
+          mat="concrete",
+        ) {
+          room_type "office"   (kind=staff_only, density=2)
+          room_type "corridor" (kind=public,     density=1)
+        }
+    "#;
+    let ok = compile::compile_mog(src, None)
+        .unwrap_or_else(|e| panic!("compile failed: {} ({})", e.stage, e.message));
+
+    // Parse the GLB nodes array ourselves and count how many carry a
+    // `collider`. The decoded map must have an entry per such node — no
+    // collisions, no drops.
+    let chunk_len = u32::from_le_bytes(ok.glb[12..16].try_into().unwrap()) as usize;
+    let json = &ok.glb[20..20 + chunk_len];
+    let doc: serde_json::Value = serde_json::from_slice(json).expect("parse glb json");
+    let nodes = doc["nodes"].as_array().expect("nodes array");
+    let collider_nodes = nodes
+        .iter()
+        .filter(|n| n.pointer("/extras/collider").is_some())
+        .count();
+    assert!(collider_nodes > 0, "test fixture should produce colliders");
+    assert_eq!(
+        ok.colliders.len(),
+        collider_nodes,
+        "every collider-bearing glTF node should appear once in the decoded map",
+    );
 }
 
 #[test]

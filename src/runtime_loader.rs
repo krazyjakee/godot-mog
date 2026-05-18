@@ -15,6 +15,7 @@
 //! (Manifold isn't free). Call it off the main thread if you care about
 //! frame pacing — gdext is built with `experimental-threads`.
 
+use std::collections::HashMap;
 use std::path::PathBuf;
 
 use godot::classes::file_access::ModeFlags;
@@ -22,12 +23,25 @@ use godot::classes::{FileAccess, Node, ProjectSettings, RefCounted};
 use godot::global::Error as GError;
 use godot::prelude::*;
 
+use crate::colliders::ColliderSpec;
 use crate::compile::{compile_mog, CompileErr};
+use crate::godot_paths::globalize_godot_uris;
 use crate::scene_build::{build_scene_from_glb, BuiltScene, SceneBuildOptions};
 
+// `tool`: without it the editor hands out a *placeholder* MogLoader whose
+// `#[func]` methods can't be called ("Cannot call GDExtension method bind
+// '...' on placeholder instance"). @tool scripts that compile .mog in the
+// editor (e.g. a procedural Building node) need the real class there too.
 #[derive(GodotClass)]
-#[class(init, base = RefCounted)]
+#[class(tool, init, base = RefCounted)]
 pub struct MogLoader {
+    /// When `true` (the default), any `collider="aabb"` annotations and any
+    /// `building`-auto-tagged trimesh colliders ride through as
+    /// `StaticBody3D` + `CollisionShape3D` pairs under the matching node.
+    /// Set to `false` for visual-only loads (faster, smaller scene tree).
+    #[var]
+    #[init(val = true)]
+    colliders_enabled: bool,
     base: Base<RefCounted>,
 }
 
@@ -38,7 +52,7 @@ impl MogLoader {
     /// are printed to the Output panel.
     #[func]
     fn load_path(&self, path: GString) -> Option<Gd<Node>> {
-        load_from_path(path)
+        load_from_path(path, self.colliders_enabled)
     }
 
     /// Compile `.mog` source text directly. `base_path` is the absolute
@@ -47,11 +61,15 @@ impl MogLoader {
     /// (sources that don't reference external files will still work).
     #[func]
     fn load_source(&self, source: GString, base_path: GString) -> Option<Gd<Node>> {
-        load_from_source(&source.to_string(), &base_path.to_string())
+        load_from_source(
+            &source.to_string(),
+            &base_path.to_string(),
+            self.colliders_enabled,
+        )
     }
 }
 
-fn load_from_path(source_file: GString) -> Option<Gd<Node>> {
+fn load_from_path(source_file: GString, colliders_enabled: bool) -> Option<Gd<Node>> {
     let source_str = source_file.to_string();
 
     let Some(file) = FileAccess::open(&source_file, ModeFlags::READ) else {
@@ -77,17 +95,23 @@ fn load_from_path(source_file: GString) -> Option<Gd<Node>> {
         .map(|p| p.to_string_lossy().into_owned())
         .unwrap_or_default();
 
-    load_from_source(&src, &base_path_str)
+    load_from_source(&src, &base_path_str, colliders_enabled)
 }
 
-fn load_from_source(source: &str, base_path: &str) -> Option<Gd<Node>> {
+fn load_from_source(
+    source: &str,
+    base_path: &str,
+    colliders_enabled: bool,
+) -> Option<Gd<Node>> {
     let base_path_buf = if base_path.is_empty() {
         None
     } else {
         Some(PathBuf::from(base_path))
     };
 
-    let compiled = match compile_mog(source, base_path_buf.as_deref()) {
+    let source = globalize_godot_uris(source);
+
+    let compiled = match compile_mog(&source, base_path_buf.as_deref()) {
         Ok(ok) => {
             for w in &ok.warnings {
                 godot_warn!("godot_mog [{}]: {}", w.code, w.message);
@@ -103,11 +127,15 @@ fn load_from_source(source: &str, base_path: &str) -> Option<Gd<Node>> {
         }
     };
 
+    let empty: HashMap<i32, ColliderSpec> = HashMap::new();
+    let colliders = if colliders_enabled { &compiled.colliders } else { &empty };
+
     let built = match build_scene_from_glb(
         &compiled.glb,
         SceneBuildOptions {
             base_path: base_path_buf.as_deref(),
             transmissive_materials: &compiled.transmissive_materials,
+            colliders,
         },
     ) {
         Ok(b) => b,
