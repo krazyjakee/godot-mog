@@ -12,11 +12,13 @@
 
 mod colliders;
 mod compile;
+mod compile_cache;
 mod godot_paths;
 mod import_plugin;
 mod imposter;
 mod runtime_loader;
 mod scene_build;
+mod scene_cache;
 
 use godot::prelude::*;
 

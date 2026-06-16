@@ -57,10 +57,32 @@ fn replace_importer_mesh_instance(mut imp_inst: Gd<ImporterMeshInstance3D>) -> b
 
     new_inst.set_mesh(&array_mesh);
 
-    // replace_by transfers children, signals, owner, scene path, and slots
-    // the new node into the same position in the parent's child list.
+    // Capture name + meta BEFORE the swap. `replace_by` is documented to
+    // transfer children, signals, owner, and the scene path, but in
+    // practice (Godot 4.6 editor mode at least) it does NOT preserve the
+    // node's name or attached metadata — the replacement gets an auto-
+    // generated `@MeshInstance3D@N`. That breaks downstream passes that
+    // match by name: `imposter::patch_imposters` looks for the node named
+    // `"imposter"` and silently does nothing if it can't find one, leaving
+    // the static atlas-as-albedo material in place. Restore both
+    // explicitly after the swap so any downstream identification works.
+    let imp_name = imp_inst.get_name();
+    let meta_key = StringName::from("extras");
+    let imp_meta: Option<Variant> = if imp_inst.has_meta(&meta_key) {
+        Some(imp_inst.get_meta(&meta_key))
+    } else {
+        None
+    };
+
     let mut as_node: Gd<Node> = imp_inst.clone().upcast();
     as_node.replace_by(&new_inst);
+
+    let mut new_as_node: Gd<Node> = new_inst.clone().upcast();
+    new_as_node.set_name(&imp_name);
+    if let Some(extras) = imp_meta {
+        new_as_node.set_meta(&meta_key, &extras);
+    }
+
     imp_inst.queue_free();
     true
 }

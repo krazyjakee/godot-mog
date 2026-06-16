@@ -86,12 +86,19 @@ pub(super) fn do_import(source_file: GString, save_path: GString) -> GError {
     };
 
     let BuiltScene {
-        root,
+        mut root,
         importer_meshes_converted,
         transmission_surfaces_patched,
         colliders_attached,
         imposters_patched,
     } = built;
+
+    // `RootNodeMode::SINGLE_ROOT` wraps the glTF in a fresh, *unnamed* Node3D.
+    // A PackedScene with an empty-named root won't open in the editor on
+    // double-click (the FileSystem dock's scene-open path bails silently),
+    // so name the root after the source file — matching the scene-tab title
+    // users expect.
+    root.set_name(&scene_root_name(&source_str));
 
     log_build_stats(
         &source_str,
@@ -130,6 +137,17 @@ pub(super) fn do_import(source_file: GString, save_path: GString) -> GError {
     }
 
     GError::OK
+}
+
+/// Derive a node-safe scene root name from the `.mog` source path, e.g.
+/// `res://a/b/train_exterior.mog` → `train_exterior`. Falls back to a
+/// constant when the path has no usable stem.
+fn scene_root_name(source_str: &str) -> String {
+    PathBuf::from(source_str)
+        .file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "MogScene".to_string())
 }
 
 fn log_build_stats(
