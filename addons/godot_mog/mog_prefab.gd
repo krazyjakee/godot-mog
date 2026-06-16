@@ -144,10 +144,21 @@ func bake() -> ArrayMesh:
 			+ "(see godot_mog diagnostics in Output).")
 		return null
 
+	# One-shot audit dump of the post-import scene tree. Tells us where the
+	# imposter node landed (or didn't), so _extract_imposter's depth-1
+	# assumption can be validated against what Godot's glTF importer
+	# actually emits. Remove once the imposter pipeline is settled.
+	_dbg_dump_tree(generated, 0)
+
 	# Peel out the "imposter" node before the surface-merge so it doesn't
 	# get folded into the main mesh. Returns null if mogen-export didn't
 	# emit one (or `bundle_imposter` was off) — main bake still proceeds.
 	imposter_mesh = _extract_imposter(generated)
+	print("[MogPrefab][audit] _extract_imposter returned: %s (surfaces=%d)"
+		% [
+			"null" if imposter_mesh == null else "ArrayMesh",
+			0 if imposter_mesh == null else imposter_mesh.get_surface_count()
+		])
 
 	var arr_mesh: ArrayMesh = MogMeshBaker.bake_node_to_mesh(generated)
 	generated.free()
@@ -176,6 +187,23 @@ func bake() -> ArrayMesh:
 # holds the real geometry), and the godot-mog post-import rebinds its
 # material to the yaw-grid ShaderMaterial — so by the time we see it the
 # mesh is consumer-ready apart from the texture-serialization fix below.
+static func _dbg_dump_tree(node: Node, depth: int) -> void:
+	var indent := "  ".repeat(depth)
+	var extra := ""
+	if node is MeshInstance3D:
+		var mi := node as MeshInstance3D
+		var m: Mesh = mi.mesh
+		var sc: int = m.get_surface_count() if m != null else 0
+		var mat_cls := "<null>"
+		if m != null and sc > 0:
+			var mat: Material = m.surface_get_material(0)
+			mat_cls = mat.get_class() if mat != null else "<null>"
+		extra = " [MeshInstance3D mesh_surfaces=%d surface0_mat=%s]" % [sc, mat_cls]
+	print("[MogPrefab][tree]%s%s (%s)%s" % [indent, node.name, node.get_class(), extra])
+	for c in node.get_children():
+		_dbg_dump_tree(c, depth + 1)
+
+
 static func _extract_imposter(root: Node) -> ArrayMesh:
 	for child in root.get_children():
 		if child is MeshInstance3D and child.name == &"imposter":

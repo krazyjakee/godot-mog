@@ -145,11 +145,14 @@ jobs:
           set -euo pipefail
           tag="${GITHUB_REF_NAME}"
           stage="godot-mog-${tag}"
-          mkdir -p "${stage}/addons/godot_mog/bin"
+          mkdir -p "${stage}/addons"
 
-          # Copy addon manifest files
-          cp addons/godot_mog/plugin.cfg "${stage}/addons/godot_mog/plugin.cfg"
-          cp addons/godot_mog/plugin.gd  "${stage}/addons/godot_mog/plugin.gd"
+          # Copy the entire addon source (manifest, plugin script, companion
+          # scripts, shader, and .uid files). Exclude any local bin/ — the
+          # shipped binaries come from the build artifacts below.
+          cp -r addons/godot_mog "${stage}/addons/godot_mog"
+          rm -rf "${stage}/addons/godot_mog/bin"
+          mkdir -p "${stage}/addons/godot_mog/bin"
 
           # Drop the prebuilt binaries in
           cp artifacts/bin-linux-x86_64/libgodot_mog.so      "${stage}/addons/godot_mog/bin/libgodot_mog.so"

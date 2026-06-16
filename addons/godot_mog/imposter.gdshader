@@ -26,9 +26,21 @@ shader_type spatial;
 // uniform enough that the result reads correctly at distance.
 //
 // `cull_disabled` keeps both sides of the quad visible (the cylindrical
-// billboard math can flip the apparent winding). `depth_prepass_alpha`
-// + `blend_mix` is the standard alpha-mask billboard pair.
-render_mode cull_disabled, depth_prepass_alpha, blend_mix;
+// billboard math can flip the apparent winding).
+//
+// NOTE: we deliberately do NOT use `blend_mix` + `depth_prepass_alpha`.
+// That pair runs the fragment shader once in the depth prepass (for the
+// alpha discard check) AND again in the transparent pass, and the discard
+// happens in BOTH. Switching to plain opaque-with-discard puts imposters
+// in the opaque pass: each instance writes depth for its solid pixels, so
+// any terrain pixel rasterised after the imposter and occluded by it gets
+// early-Z rejected — terrain's ~60-tap fragment shader never runs for
+// those pixels. The discard cost itself is paid once per pixel (in the
+// opaque pass + an automatic depth prepass that uses the same discard).
+// Loss vs the old setup: imposter alpha edges are hard-cutoff at
+// `alpha_cutoff` rather than smoothly blended — at the 60-90m cutover
+// distance the difference is invisible, and the early-Z win dwarfs it.
+render_mode cull_disabled;
 
 uniform sampler2D atlas : source_color, filter_linear_mipmap, repeat_disable, hint_default_white;
 uniform int view_count : hint_range(1, 64) = 8;

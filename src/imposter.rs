@@ -77,7 +77,15 @@ fn load_shader() -> Option<Gd<Shader>> {
 }
 
 /// Walk the scene tree, invoking `visit` for every descendant
-/// `MeshInstance3D` whose name marks it as a mogen-emitted imposter.
+/// `MeshInstance3D` that mogen-export tagged as an imposter — either by
+/// node name ("imposter") or by `extras.tags` containing "imposter". The
+/// name match was historically enough, but Godot's
+/// `convert_importer_meshes` swap in some configurations doesn't preserve
+/// names (4.6 editor mode is the motivating case — a fresh
+/// `MeshInstance3D` ends up with auto-name `@MeshInstance3D@N`). The
+/// extras-tag fallback survives even when the name is lost, as long as
+/// `importer_mesh::replace_importer_mesh_instance` copies `meta["extras"]`
+/// across the swap (which it now does).
 fn visit_imposters<F>(parent: &Gd<Node>, visit: &mut F)
 where
     F: FnMut(Gd<MeshInstance3D>),
@@ -88,20 +96,41 @@ where
             continue;
         };
         visit_imposters(&child, visit);
-        // Match by node name — mogen-export always names the billboard
-        // node "imposter". Matching by name (rather than chasing
-        // `extras.tags`) avoids reaching into GLTFState; Godot's glTF
-        // importer doesn't surface extras directly on Node3D-derived
-        // instances except through `get_meta("extras")`, and that key is
-        // only set when the importer found extras. Name is reliable
-        // either way.
-        if child.get_name().to_string() != "imposter" {
+        if !looks_like_imposter(&child) {
             continue;
         }
         if let Ok(mi) = child.try_cast::<MeshInstance3D>() {
             visit(mi);
         }
     }
+}
+
+/// True if `node` is a mogen-emitted imposter billboard — checks node
+/// name first (cheap), then `extras.tags == [..., "imposter"]` as the
+/// fallback for when the name was stripped during importer-mesh swap.
+fn looks_like_imposter(node: &Gd<Node>) -> bool {
+    if node.get_name().to_string() == "imposter" {
+        return true;
+    }
+    let key = StringName::from("extras");
+    if !node.has_meta(&key) {
+        return false;
+    }
+    let extras = node.get_meta(&key);
+    let Ok(extras) = extras.try_to::<VarDictionary>() else {
+        return false;
+    };
+    let Some(tags_v) = extras.get("tags") else {
+        return false;
+    };
+    let Ok(tags) = tags_v.try_to::<VarArray>() else {
+        return false;
+    };
+    tags.iter_shared().any(|v| {
+        v.try_to::<GString>()
+            .map(|s| s.to_string() == "imposter")
+            .unwrap_or(false)
+    })
 }
 
 /// Rebind the imposter's surface 0 to a freshly-minted [`ShaderMaterial`]
