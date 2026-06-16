@@ -42,9 +42,14 @@ pub(super) fn do_import(source_file: GString, save_path: GString) -> GError {
 
     let src = globalize_godot_uris(&src);
 
-    // Editor import always bundles LODs + imposter — the `.mog` workflow's
-    // selling point is "drop a file in, get a runtime-ready asset", and the
-    // imposter rebind no-ops cleanly when mogen didn't emit one.
+    // Editor import bundles LODs + imposter when it can — the `.mog`
+    // workflow's selling point is "drop a file in, get a runtime-ready
+    // asset". But the imposter bake needs a headless EGL/GL context, and
+    // bringing one up *inside the running editor process* fails on some
+    // drivers (it works fine standalone). A failed imposter bake must NOT
+    // sink the whole import: without a `.scn` the file silently refuses to
+    // open on double-click. So fall back to a plain compile (no imposter)
+    // and warn, rather than hard-failing.
     let compiled = match compile_mog(
         &src,
         source_dir.as_deref(),
@@ -55,6 +60,39 @@ pub(super) fn do_import(source_file: GString, save_path: GString) -> GError {
                 godot_warn!("godot_mog [{}] {}: {}", w.code, source_str, w.message);
             }
             ok
+        }
+        Err(CompileErr { stage: "export", message, .. }) => {
+            godot_warn!(
+                "godot_mog: imposter bundling failed for {} ({}); \
+                 importing without imposter. Bake one separately via \
+                 MogPrefab capture if you need it.",
+                source_str,
+                message
+            );
+            match compile_mog(
+                &src,
+                source_dir.as_deref(),
+                CompileOptions { bundle_imposter: false },
+            ) {
+                Ok(ok) => {
+                    for w in &ok.warnings {
+                        godot_warn!("godot_mog [{}] {}: {}", w.code, source_str, w.message);
+                    }
+                    ok
+                }
+                Err(CompileErr { stage, diagnostics, message }) => {
+                    godot_error!(
+                        "godot_mog: {} failed for {}: {}",
+                        stage,
+                        source_str,
+                        message
+                    );
+                    for d in &diagnostics {
+                        godot_error!("  [{}] {}", d.code, d.message);
+                    }
+                    return GError::ERR_PARSE_ERROR;
+                }
+            }
         }
         Err(CompileErr { stage, diagnostics, message }) => {
             godot_error!(

@@ -100,7 +100,11 @@ pub fn compile_mog(
         .map_err(|e| CompileErr {
             stage: "export",
             diagnostics: Vec::new(),
-            message: format!("{e}"),
+            // `{e:#}` walks anyhow's full context chain — the outermost
+            // layer is often just "baking imposter atlas"; the real cause
+            // (EGL/GL bring-up failure inside the editor process) lives
+            // deeper.
+            message: format!("{e:#}"),
         })?;
 
     let transmissive_materials: Vec<(String, f32)> = scene

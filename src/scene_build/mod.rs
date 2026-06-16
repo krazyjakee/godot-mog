@@ -54,6 +54,18 @@ pub fn build_scene_from_glb(
 ) -> Result<BuiltScene, GError> {
     let mut doc = GltfDocument::new_gd();
     let mut state = GltfState::new_gd();
+
+    // HANDLE_BINARY_EMBED_AS_UNCOMPRESSED (=3): keep glTF-embedded images (the
+    // baked imposter yaw-atlas) inside the generated scene as ImageTextures
+    // rather than extracting them to an external PNG. The default
+    // EXTRACT_TEXTURES writes `<dir>/_imposter_atlas.png` next to the asset,
+    // which the editor then re-imports into a renderer-specific `.ctex`
+    // (plain under OpenGL, `.s3tc.ctex` under Forward+/Vulkan). That external
+    // dependency goes stale on every `.mog` reimport and breaks "Error loading
+    // scene" under Vulkan. Embedding makes the `.scn` self-contained and
+    // renderer-agnostic.
+    state.set_handle_binary_image(3);
+
     let bytes = PackedByteArray::from(glb);
     let base_path_str = options
         .base_path
