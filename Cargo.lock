@@ -1115,7 +1115,7 @@ dependencies = [
 
 [[package]]
 name = "mogen-anim"
-version = "0.1.9"
+version = "0.1.10"
 dependencies = [
  "glam 0.30.10",
  "mogen-core",
@@ -1123,7 +1123,7 @@ dependencies = [
 
 [[package]]
 name = "mogen-core"
-version = "0.1.9"
+version = "0.1.10"
 dependencies = [
  "glam 0.30.10",
  "serde",
@@ -1131,7 +1131,7 @@ dependencies = [
 
 [[package]]
 name = "mogen-dsl"
-version = "0.1.9"
+version = "0.1.10"
 dependencies = [
  "anyhow",
  "glam 0.30.10",
@@ -1145,7 +1145,7 @@ dependencies = [
 
 [[package]]
 name = "mogen-export"
-version = "0.1.9"
+version = "0.1.10"
 dependencies = [
  "anyhow",
  "glam 0.30.10",
@@ -1160,7 +1160,7 @@ dependencies = [
 
 [[package]]
 name = "mogen-geom"
-version = "0.1.9"
+version = "0.1.10"
 dependencies = [
  "anyhow",
  "earcutr",
@@ -1173,7 +1173,7 @@ dependencies = [
 
 [[package]]
 name = "mogen-render"
-version = "0.1.9"
+version = "0.1.10"
 dependencies = [
  "anyhow",
  "glam 0.30.10",
@@ -1190,7 +1190,7 @@ dependencies = [
 
 [[package]]
 name = "mogen-validate"
-version = "0.1.9"
+version = "0.1.10"
 dependencies = [
  "codespan-reporting",
  "mogen-core",

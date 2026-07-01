@@ -58,7 +58,17 @@ impl IEditorImportPlugin for MogImportPlugin {
     }
 
     fn get_import_options(&self, _path: GString, _preset_index: i32) -> Array<VarDictionary> {
-        Array::new()
+        // The imposter is a billboard-quad LOD baked at the scene root. It is
+        // off by default: most imports want the bare mesh, and the imposter
+        // quad shows up as stray geometry (e.g. a rogue trimesh collider when
+        // a downstream baker wraps every MeshInstance3D). Opt in per-file when
+        // you actually want the LOD chain.
+        let mut opt = VarDictionary::new();
+        opt.set("name", "bundle_imposter");
+        opt.set("default_value", false);
+        let mut arr = Array::new();
+        arr.push(&opt);
+        arr
     }
 
     fn get_option_visibility(
@@ -67,19 +77,21 @@ impl IEditorImportPlugin for MogImportPlugin {
         _option_name: StringName,
         _options: VarDictionary,
     ) -> bool {
-        // No options are exposed via get_import_options, so this is unreachable
-        // in practice. Keep it `false` to match that reality.
-        false
+        true
     }
 
     fn import(
         &self,
         source_file: GString,
         save_path: GString,
-        _options: VarDictionary,
+        options: VarDictionary,
         _platform_variants: Array<GString>,
         _gen_files: Array<GString>,
     ) -> GError {
-        pipeline::do_import(source_file, save_path)
+        let bundle_imposter = options
+            .get("bundle_imposter")
+            .map(|v| v.booleanize())
+            .unwrap_or(false);
+        pipeline::do_import(source_file, save_path, bundle_imposter)
     }
 }

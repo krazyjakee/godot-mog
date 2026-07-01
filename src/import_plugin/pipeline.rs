@@ -11,11 +11,11 @@ use godot::classes::{FileAccess, Node, PackedScene, ResourceSaver};
 use godot::global::Error as GError;
 use godot::prelude::*;
 
-use crate::compile::{compile_mog, CompileErr, CompileOptions};
+use crate::compile::{compile_mog, CompileErr, CompileOk, CompileOptions};
 use crate::godot_paths::globalize_godot_uris;
 use crate::scene_build::{build_scene_from_glb, BuiltScene, SceneBuildOptions};
 
-pub(super) fn do_import(source_file: GString, save_path: GString) -> GError {
+pub(super) fn do_import(source_file: GString, save_path: GString, bundle_imposter: bool) -> GError {
     let source_str = source_file.to_string();
 
     // Read the .mog source via Godot's FileAccess so res:// and user:// paths
@@ -42,69 +42,52 @@ pub(super) fn do_import(source_file: GString, save_path: GString) -> GError {
 
     let src = globalize_godot_uris(&src);
 
-    // Editor import bundles LODs + imposter when it can — the `.mog`
-    // workflow's selling point is "drop a file in, get a runtime-ready
-    // asset". But the imposter bake needs a headless EGL/GL context, and
+    // The imposter (billboard-quad LOD baked at the scene root) is opt-in via
+    // the per-file `bundle_imposter` import option — off by default, because
+    // the quad otherwise shows up as stray geometry downstream. When it *is*
+    // requested, the imposter bake needs a headless EGL/GL context, and
     // bringing one up *inside the running editor process* fails on some
     // drivers (it works fine standalone). A failed imposter bake must NOT
     // sink the whole import: without a `.scn` the file silently refuses to
     // open on double-click. So fall back to a plain compile (no imposter)
     // and warn, rather than hard-failing.
-    let compiled = match compile_mog(
-        &src,
-        source_dir.as_deref(),
-        CompileOptions { bundle_imposter: true },
-    ) {
-        Ok(ok) => {
-            for w in &ok.warnings {
-                godot_warn!("godot_mog [{}] {}: {}", w.code, source_str, w.message);
-            }
-            ok
-        }
-        Err(CompileErr { stage: "export", message, .. }) => {
-            godot_warn!(
-                "godot_mog: imposter bundling failed for {} ({}); \
-                 importing without imposter. Bake one separately via \
-                 MogPrefab capture if you need it.",
-                source_str,
-                message
-            );
-            match compile_mog(
-                &src,
-                source_dir.as_deref(),
-                CompileOptions { bundle_imposter: false },
-            ) {
-                Ok(ok) => {
-                    for w in &ok.warnings {
-                        godot_warn!("godot_mog [{}] {}: {}", w.code, source_str, w.message);
-                    }
-                    ok
+    let compiled = if bundle_imposter {
+        match compile_mog(
+            &src,
+            source_dir.as_deref(),
+            CompileOptions { bundle_imposter: true },
+        ) {
+            Ok(ok) => {
+                for w in &ok.warnings {
+                    godot_warn!("godot_mog [{}] {}: {}", w.code, source_str, w.message);
                 }
-                Err(CompileErr { stage, diagnostics, message }) => {
-                    godot_error!(
-                        "godot_mog: {} failed for {}: {}",
-                        stage,
-                        source_str,
-                        message
-                    );
-                    for d in &diagnostics {
-                        godot_error!("  [{}] {}", d.code, d.message);
-                    }
-                    return GError::ERR_PARSE_ERROR;
+                ok
+            }
+            Err(CompileErr { stage: "export", message, .. }) => {
+                godot_warn!(
+                    "godot_mog: imposter bundling failed for {} ({}); \
+                     importing without imposter. Bake one separately via \
+                     MogPrefab capture if you need it.",
+                    source_str,
+                    message
+                );
+                match compile_plain(&src, source_dir.as_deref(), &source_str) {
+                    Ok(ok) => ok,
+                    Err(e) => return e,
                 }
             }
-        }
-        Err(CompileErr { stage, diagnostics, message }) => {
-            godot_error!(
-                "godot_mog: {} failed for {}: {}",
-                stage,
-                source_str,
-                message
-            );
-            for d in &diagnostics {
-                godot_error!("  [{}] {}", d.code, d.message);
+            Err(CompileErr { stage, diagnostics, message }) => {
+                godot_error!("godot_mog: {} failed for {}: {}", stage, source_str, message);
+                for d in &diagnostics {
+                    godot_error!("  [{}] {}", d.code, d.message);
+                }
+                return GError::ERR_PARSE_ERROR;
             }
-            return GError::ERR_PARSE_ERROR;
+        }
+    } else {
+        match compile_plain(&src, source_dir.as_deref(), &source_str) {
+            Ok(ok) => ok,
+            Err(e) => return e,
         }
     };
 
@@ -175,6 +158,31 @@ pub(super) fn do_import(source_file: GString, save_path: GString) -> GError {
     }
 
     GError::OK
+}
+
+/// Compile without bundling an imposter, logging any warnings and mapping a
+/// compile failure to the import `GError`. Shared by the imposter-off path and
+/// the imposter-bake fallback.
+fn compile_plain(
+    src: &str,
+    source_dir: Option<&std::path::Path>,
+    source_str: &str,
+) -> Result<CompileOk, GError> {
+    match compile_mog(src, source_dir, CompileOptions { bundle_imposter: false }) {
+        Ok(ok) => {
+            for w in &ok.warnings {
+                godot_warn!("godot_mog [{}] {}: {}", w.code, source_str, w.message);
+            }
+            Ok(ok)
+        }
+        Err(CompileErr { stage, diagnostics, message }) => {
+            godot_error!("godot_mog: {} failed for {}: {}", stage, source_str, message);
+            for d in &diagnostics {
+                godot_error!("  [{}] {}", d.code, d.message);
+            }
+            Err(GError::ERR_PARSE_ERROR)
+        }
+    }
 }
 
 /// Derive a node-safe scene root name from the `.mog` source path, e.g.

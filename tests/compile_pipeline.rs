@@ -174,3 +174,70 @@ fn missing_module_import_is_diagnosed() {
         err.message,
     );
 }
+
+/// Read the GLB's JSON chunk (the `glTF` BIN container's first chunk) as a
+/// `serde_json::Value`. Shared by the mesh/material-count assertions below.
+fn glb_json(glb: &[u8]) -> serde_json::Value {
+    let chunk_len = u32::from_le_bytes(glb[12..16].try_into().unwrap()) as usize;
+    let json = &glb[20..20 + chunk_len];
+    serde_json::from_slice(json).expect("parse glb json")
+}
+
+#[test]
+fn hull_primitive_compiles_to_glb() {
+    // `hull` lives in mogen-geom behind the `csg` feature this crate enables.
+    // Guard that the convex-hull primitive survives the full lower → export
+    // path the addon ships, so a mogen change that drops it surfaces here.
+    let src = r#"
+        material "concrete" (color=[0.55, 0.55, 0.52], roughness=0.9)
+        scene {
+          hull "blk" (
+            points=[
+              [-1, 0, -0.6], [1, 0, -0.6], [1, 0, 0.6], [-1, 0, 0.6],
+              [-0.4, 0.8, -0.3], [0.7, 1.1, -0.3], [0.7, 1.1, 0.3], [-0.4, 0.8, 0.3]
+            ],
+            mat="concrete"
+          )
+        }
+    "#;
+    let ok = compile::compile_mog(src, None, compile::CompileOptions::default())
+        .unwrap_or_else(|e| panic!("hull compile failed in stage {}: {}", e.stage, e.message));
+    assert_eq!(&ok.glb[0..4], b"glTF", "GLB missing magic");
+    let doc = glb_json(&ok.glb);
+    assert!(
+        !doc["meshes"].as_array().expect("meshes array").is_empty(),
+        "hull should export at least one mesh",
+    );
+}
+
+#[test]
+fn per_face_box_materials_compile_to_glb() {
+    // `box (faces=[…])` lowers to a meshless wrapper plus one frozen child per
+    // distinct material. At the GLB boundary that means several meshes, each
+    // bound to its own material — verify both made it through export.
+    let src = r#"
+        material "timber" (color=[0.55, 0.38, 0.20], roughness=0.7)
+        material "lid"    (color=[0.72, 0.72, 0.78], metallic=0.85)
+        scene {
+          box "crate" (
+            size=[1.2, 0.9, 1.2],
+            faces=["timber", "timber", "lid", "timber", "timber", "timber"]
+          )
+        }
+    "#;
+    let ok = compile::compile_mog(src, None, compile::CompileOptions::default())
+        .unwrap_or_else(|e| panic!("faced box compile failed in stage {}: {}", e.stage, e.message));
+    assert_eq!(&ok.glb[0..4], b"glTF", "GLB missing magic");
+    let doc = glb_json(&ok.glb);
+    // Two distinct face materials → two meshes (5 timber faces grouped, 1 lid).
+    assert_eq!(
+        doc["meshes"].as_array().expect("meshes array").len(),
+        2,
+        "faced box should export one mesh per distinct face material",
+    );
+    assert_eq!(
+        doc["materials"].as_array().expect("materials array").len(),
+        2,
+        "both face materials should reach the GLB",
+    );
+}
