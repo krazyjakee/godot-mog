@@ -1,6 +1,16 @@
 # godot_mog
 
-A Godot 4 GDExtension addon that imports [MoGen](https://moghub.org/download) `.mog` source files
+**We’ve retired the Godot importer along with [MoGen](https://github.com/krazyjakee/MoGen#why-we-retired-mogen).**
+
+We built MoGen to simplify 3D models so LLMs could describe them in a
+compact language. We were solving the wrong problem. LLMs can now write
+Python scripts that create detailed models directly in Blender with ease.
+
+Thank you to everyone who tried the Godot importer, helped out, and shared feedback along the way.
+
+## Overview
+
+A Godot 4 GDExtension addon that imports [MoGen](https://github.com/krazyjakee/MoGen) `.mog` source files
 as Godot scenes.
 
 When Godot's editor sees a `.mog` file under `res://`, the addon parses it,
